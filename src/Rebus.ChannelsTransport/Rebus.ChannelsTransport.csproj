@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Rebus.ChannelsTransport</PackageId>
+    <Description>Rebus transport that passes messages by reference within a single process.</Description>
+    <RootNamespace>Rebus.Channels</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Rebus" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Rebus.ReferenceSerializer/Rebus.ReferenceSerializer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Rebus.ChannelsTransport.Tests" />
+    <InternalsVisibleTo Include="Rebus.InProcCQRS.Benchmarks" />
+  </ItemGroup>
+</Project>

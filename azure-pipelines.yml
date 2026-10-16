@@ -28,14 +28,14 @@ steps:
       packageType: sdk
       version: 10.0.x
 
-  - script: dotnet build Rebus.InProcCors.slnx -c $(configuration) $(versionArgs)
+  - script: dotnet build Rebus.InProcCQRS.slnx -c $(configuration) $(versionArgs)
     displayName: Build
 
-  - script: dotnet test Rebus.InProcCors.slnx -c $(configuration) --no-build
+  - script: dotnet test Rebus.InProcCQRS.slnx -c $(configuration) --no-build
     displayName: Test
 
   - script: >-
-      dotnet pack Rebus.InProcCors.slnx -c $(configuration) --no-build
+      dotnet pack Rebus.InProcCQRS.slnx -c $(configuration) --no-build
       -o $(Build.ArtifactStagingDirectory)/packages $(versionArgs)
     displayName: Pack
 

@@ -1,4 +1,4 @@
-# Rebus.InProcCors — product requirements and design
+# Rebus.InProcCQRS — product requirements and design
 
 > The single living document for this project: what it is for, why each decision was taken, and how it is
 > built. It supersedes the separate rationale and implementation-design documents, which were merged into it.
@@ -146,16 +146,16 @@ The network is host-owned and passed explicitly — there is no static default, 
 two independent test fixtures silently share a network.
 
 ```csharp
-var network = new InProcNetwork();
+var network = new ChannelsNetwork();
 
 // Module: orders
 Configure.With(ordersActivator)
-    .Transport(t => t.UseInProcTransport(network, "orders"))
+    .Transport(t => t.UseChannelsTransport(network, "orders"))
     .Start();
 
 // Module: shipping
 Configure.With(shippingActivator)
-    .Transport(t => t.UseInProcTransport(network, "shipping"))
+    .Transport(t => t.UseChannelsTransport(network, "shipping"))
     .Start();
 ```
 
@@ -168,7 +168,7 @@ Extracting the shipping module is a change to one line, in one file:
 Each module verifies its own contracts, on its own container:
 
 ```csharp
-services.AddRebusInProcContractVerification();
+services.AddRebusChannelsContractVerification();
 ```
 
 Outside Production a violation fails startup; in Production it is logged and startup continues.
@@ -178,14 +178,14 @@ ordinary backoff ladder. The difference is not visible under saturation and is r
 of magnitude on the first message after an idle period — see [§15 Benchmark](#15-benchmark).
 
 ```csharp
-.Transport(t => t.UseInProcTransport(network, "orders", o => o.ReceiveMode = InProcReceiveMode.Polling))
+.Transport(t => t.UseChannelsTransport(network, "orders", o => o.ReceiveMode = ChannelsReceiveMode.Polling))
 ```
 
 `ReferenceSerializer` is registered by default. To configure serialization yourself, opt out of that
 registration first — Rebus throws on a duplicate primary registration, so the two cannot both be present:
 
 ```csharp
-.Transport(t => t.UseInProcTransport(network, "orders", registerReferenceSerializer: false))
+.Transport(t => t.UseChannelsTransport(network, "orders", registerReferenceSerializer: false))
 .Serialization(s => s.UseReferenceSerializer())
 ```
 
@@ -388,7 +388,7 @@ unhandled path is a leak.
 
 ## 10. The queue
 
-`InProcNetwork` holds a `ConcurrentDictionary<string, Channel<TransportMessage>>`, one channel per queue
+`ChannelsNetwork` holds a `ConcurrentDictionary<string, Channel<TransportMessage>>`, one channel per queue
 name, plus the subscriber map.
 
 ```csharp
@@ -429,24 +429,24 @@ the inline-execution hazard above, and cancellation races risk lost wake-ups.
 `InMemTransport.cs:53` behaves identically, so this matches existing Rebus in-proc behaviour, but it differs
 from a broker that redelivers in place. Documented, not fixed.
 
-**Queue depth** for `ITransportInspector` comes from an `Interlocked` counter maintained by `InProcNetwork`,
+**Queue depth** for `ITransportInspector` comes from an `Interlocked` counter maintained by `ChannelsNetwork`,
 not from `ChannelReader<T>.Count`, to avoid a per-target-framework behavioural split on one diagnostic
 property.
 
-**No static default network.** The `InProcNetwork` instance is constructed by the host and passed explicitly
+**No static default network.** The `ChannelsNetwork` instance is constructed by the host and passed explicitly
 to each module's configurer. A static singleton would make two independent test fixtures silently share a
 network.
 
 ## 11. The transport and the serializer
 
-`InProcTransport : AbstractRebusTransport, IInitializable, ITransportInspector, ISubscriptionStorage`,
+`ChannelsTransport : AbstractRebusTransport, IInitializable, ITransportInspector, ISubscriptionStorage`,
 mirroring `InMemTransport`'s surface.
 
 - `SendOutgoingMessages` writes each `TransportMessage` to the destination channel unchanged.
 - `Receive` reads per the configured mode, and registers `context.OnNack` to write the message back to the
   tail.
 - `CreateQueue` / `Initialize` create the input queue.
-- Subscription storage is centralized, delegating to `InProcNetwork`'s subscriber map.
+- Subscription storage is centralized, delegating to `ChannelsNetwork`'s subscriber map.
 
 Deriving from `AbstractRebusTransport` is what gives ambient-transaction deferral for free with no risk to
 the reference ([Appendix A.7](#a7-abstractrebustransport-preserves-the-message-reference)).
@@ -454,11 +454,11 @@ the reference ([Appendix A.7](#a7-abstractrebustransport-preserves-the-message-r
 ### 11.1 Receive modes
 
 ```csharp
-public enum InProcReceiveMode { Blocking, Polling }
+public enum ChannelsReceiveMode { Blocking, Polling }
 
-public class InProcTransportOptions
+public class ChannelsTransportOptions
 {
-    public InProcReceiveMode ReceiveMode { get; set; } = InProcReceiveMode.Blocking;
+    public ChannelsReceiveMode ReceiveMode { get; set; } = ChannelsReceiveMode.Blocking;
     public TimeSpan PollingInterval { get; set; } = TimeSpan.FromMilliseconds(100);
 }
 ```
@@ -478,17 +478,17 @@ switchable per bus without touching handler code. Parking is safe for the worker
   `new Message(headers, instance)`.
 
 The transport and the serializer are **independent**. The transport carries any `TransportMessage`, so
-pairing `InProcTransport` with `System.Text.Json` is valid and is what the benchmark's middle arm uses.
+pairing `ChannelsTransport` with `System.Text.Json` is valid and is what the benchmark's middle arm uses.
 
 ### 11.3 Configuration
 
 ```csharp
-.Transport(t => t.UseInProcTransport(network, "orders"))
-.Transport(t => t.UseInProcTransport(network, "orders", o => o.ReceiveMode = InProcReceiveMode.Polling))
-.Transport(t => t.UseInProcTransportAsOneWayClient(network))
+.Transport(t => t.UseChannelsTransport(network, "orders"))
+.Transport(t => t.UseChannelsTransport(network, "orders", o => o.ReceiveMode = ChannelsReceiveMode.Polling))
+.Transport(t => t.UseChannelsTransportAsOneWayClient(network))
 
 // Explicit serialization: opt out of the default registration first.
-.Transport(t => t.UseInProcTransport(network, "orders", registerReferenceSerializer: false))
+.Transport(t => t.UseChannelsTransport(network, "orders", registerReferenceSerializer: false))
 .Serialization(s => s.UseReferenceSerializer())
 ```
 
@@ -506,7 +506,7 @@ callers who want to configure serialization explicitly opt out first.
 
 This is proven, not asserted: `ConfigurationTests.RegisteringTheSerializerTwiceFailsLoudly` demonstrates the
 `Injectionist` throwing on the duplicate. The flag has an independent second justification — benchmark arm 2
-(`InProcJson`, [§15](#15-benchmark)) needs the InProc transport *with* the stock JSON serializer, which is
+(`ChannelsJson`, [§15](#15-benchmark)) needs the Channels transport *with* the stock JSON serializer, which is
 only expressible through it.
 
 ## 12. Unsupported configurations
@@ -515,13 +515,13 @@ Encryption, compression, and the databus claim-check steps all construct
 `new TransportMessage(headers, aDifferentBody)`, discarding the sentinel and defeating both carrier
 mechanisms. All three are meaningless for in-proc traffic.
 
-`ReferenceSerializer.Deserialize` throws `InProcReferenceLostException` when both lookups fail, naming the
+`ReferenceSerializer.Deserialize` throws `MessageLostException` when both lookups fail, naming the
 message type and listing those three features as the likely cause. Failing loudly at the point of loss is
 preferred to a null reference surfacing inside a handler.
 
 ## 13. Contract verification
 
-`Rebus.InProcCors.Verification`, a separate package. Not part of the transport — an ordinary check that runs
+`Rebus.MessageVerification`, a separate package. Not part of the transport — an ordinary check that runs
 in the test suite and, by default, at host startup.
 
 Two properties are checked, and they are independent of each other:
@@ -566,9 +566,9 @@ and a real check instead of discipline.
 Each module registers verification on **its own** `IServiceCollection`:
 
 ```csharp
-services.AddRebusInProcContractVerification();
+services.AddRebusChannelsContractVerification();
 
-services.AddRebusInProcContractVerification(o =>
+services.AddRebusChannelsContractVerification(o =>
 {
     o.VerifyOnStartup = true;         // default: true, in every environment
     o.VerifyImmutability = true;      // default: true — see §13.7
@@ -606,7 +606,7 @@ project out `T`. That is ground truth — no naming convention and no list to ma
 handler is dead code anyway. `IServiceCollection` rather than a built `IServiceProvider`, because a provider
 cannot enumerate its own registrations and only the type shape is needed.
 
-Enumeration is **lazy**, performed inside `Verify()`, not when `AddRebusInProcContractVerification` is
+Enumeration is **lazy**, performed inside `Verify()`, not when `AddRebusChannelsContractVerification` is
 called. `IServiceCollection` is a live `IList<ServiceDescriptor>`, so capturing the instance and reading it
 later makes registration order irrelevant. Eager enumeration would see only the handlers registered above the
 call and silently verify a subset — worse than not verifying.
@@ -631,7 +631,7 @@ failure mode being avoided. Comparing two `byte[]` values has none of those prob
 to be written.
 
 **The package ships its own serializer.** Rebus's `SystemTextJsonSerializer` is `internal` to the Rebus
-assembly and cannot be constructed from outside it, so `Rebus.InProcCors.Verification` owns a ~50-line public
+assembly and cannot be constructed from outside it, so `Rebus.MessageVerification` owns a ~50-line public
 `SystemTextJsonContractSerializer` instead. (Rebus's `SimpleAssemblyQualifiedMessageTypeNameConvention` is
 internal for the same reason, so the package carries an equivalent convention as a nested private class.)
 Owning it is the better default regardless: the byte output of this serializer is precisely what the check
@@ -710,7 +710,7 @@ contract that can be constructed by neither is reported as a `Construction` viol
 ### 13.7 The escape hatch: all-or-nothing, per module
 
 ```csharp
-services.AddRebusInProcContractVerification(o => o.VerifyImmutability = false);
+services.AddRebusChannelsContractVerification(o => o.VerifyImmutability = false);
 ```
 
 **The only escape hatch is this switch, and it is deliberately coarse.** It exists for one situation: a
@@ -738,7 +738,7 @@ honest fix, where a contract genuinely cannot be immutable, is still to send a p
 
 ## 14. Test suite
 
-`Rebus.InProcCors.Tests`, xUnit. Beyond ordinary delivery and pub/sub, the tests that earn their place prove
+`Rebus.ChannelsTransport.Tests` and `Rebus.ReferenceSerializer.Tests`, xUnit. Beyond ordinary delivery and pub/sub, the tests that earn their place prove
 the findings in [Appendix A](#appendix-a-findings-from-the-rebus-sources):
 
 1. The handler receives the **same instance** the caller sent (`ReferenceEquals`).
@@ -746,18 +746,18 @@ the findings in [Appendix A](#appendix-a-findings-from-the-rebus-sources):
    weak-table fallback, i.e. the case where the subclass is provably gone.
 3. A deferred message survives the timeout-manager round trip with its reference intact.
 4. `Rebus.Async` `SendRequest` returns the identical reply instance.
-5. Two `InProcNetwork` instances do not observe each other's traffic.
+5. Two `ChannelsNetwork` instances do not observe each other's traffic.
 6. A handler resolved from another module's container cannot see the caller's registrations.
 7. `bus.Send` returns before the handler runs, and a handler exception does not surface at the call site.
 8. Every one of the above passes under **both** `ReceiveMode`s.
 9. Sentinel arrays are reference-distinct, and a collected message's table entry does not retain it.
-10. `InProcReferenceLostException` is thrown, with a useful message, when both carrier mechanisms miss.
+10. `MessageLostException` is thrown, with a useful message, when both carrier mechanisms miss.
 
-`Rebus.InProcCors.Verification.Tests` covers the verification package: types with a private setter, a dropped
+`Rebus.MessageVerification.Tests` covers the verification package: types with a private setter, a dropped
 member, a mutable `List<>` member, a public writable field and a cycle each produce the expected report.
 Plus:
 
-- handlers registered **after** `AddRebusInProcContractVerification()` are still discovered, proving
+- handlers registered **after** `AddRebusChannelsContractVerification()` are still discovered, proving
   enumeration is lazy;
 - the startup hosted service throws under a `Development` `IHostEnvironment` and logs-and-continues under
   `Production`;
@@ -770,7 +770,7 @@ is used — a silently empty report is exactly what a working implementation wou
 
 ## 15. Benchmark
 
-`Rebus.InProcCors.Benchmarks`, BenchmarkDotNet. Rebus `InMem` is the only comparison — Wolverine is out of
+`Rebus.InProcCQRS.Benchmarks`, BenchmarkDotNet. Rebus `InMem` is the only comparison — Wolverine is out of
 scope.
 
 Three arms, separating the two wins:
@@ -778,8 +778,8 @@ Three arms, separating the two wins:
 | Arm | Transport | Serializer | Isolates |
 |---|---|---|---|
 | 1 — `InMemJson` | `InMem` | `System.Text.Json` | baseline |
-| 2 — `InProcJson` | `InProcTransport` | `System.Text.Json` | the polling → `Channel<T>` win |
-| 3 — `InProcReference` | `InProcTransport` | `ReferenceSerializer` | + the serialization win |
+| 2 — `ChannelsJson` | `ChannelsTransport` | `System.Text.Json` | the polling → `Channel<T>` win |
+| 3 — `ChannelsReference` | `ChannelsTransport` | `ReferenceSerializer` | + the serialization win |
 
 `ReceiveMode` is a parameter across arms 2 and 3, which is what tells us whether `Blocking` was the right
 default.
@@ -799,8 +799,8 @@ order-of-magnitude differences as real.
 - .NET SDK 10.0.302, runtime 10.0.10; BenchmarkDotNet v0.14.0
 
 ```bash
-dotnet run --project benchmarks/Rebus.InProcCors.Benchmarks -c Release -- --filter '*BurstyLatency*' --job short
-dotnet run --project benchmarks/Rebus.InProcCors.Benchmarks -c Release -- --filter '*Throughput*'    --job short
+dotnet run --project benchmarks/Rebus.InProcCQRS.Benchmarks -c Release -- --filter '*BurstyLatency*' --job short
+dotnet run --project benchmarks/Rebus.InProcCQRS.Benchmarks -c Release -- --filter '*Throughput*'    --job short
 ```
 
 Drop `--job short` for publishable numbers.
@@ -812,19 +812,19 @@ default.
 |-----|------|-------:|----------:|
 | InMemJson | Blocking | 127,461 µs | 61.13 KB |
 | InMemJson | Polling | 143,370 µs | 61.13 KB |
-| **InProcJson** | **Blocking** | **497 µs** | 45.14 KB |
-| InProcJson | Polling | 158,669 µs | 31.77 KB |
-| **InProcReference** | **Blocking** | **400 µs** | 19.11 KB |
-| InProcReference | Polling | 159,972 µs | 30.85 KB |
+| **ChannelsJson** | **Blocking** | **497 µs** | 45.14 KB |
+| ChannelsJson | Polling | 158,669 µs | 31.77 KB |
+| **ChannelsReference** | **Blocking** | **400 µs** | 19.11 KB |
+| ChannelsReference | Polling | 159,972 µs | 30.85 KB |
 
-**`Blocking` is decisively the right default — by roughly two and a half orders of magnitude.** `InProcJson`
-blocking lands at ~497 µs against ~127 ms for InMem, while `InProcJson` under *polling* lands at ~159 ms,
+**`Blocking` is decisively the right default — by roughly two and a half orders of magnitude.** `ChannelsJson`
+blocking lands at ~497 µs against ~127 ms for InMem, while `ChannelsJson` under *polling* lands at ~159 ms,
 i.e. no better than InMem. The blocking path parks on `ChannelReader.WaitToReadAsync` and is woken by the
 write; the polling path and InMem both wait out Rebus's backoff ladder, which has climbed to its top rung
 during the idle period. **The transport choice is irrelevant under polling** — what buys the latency is never
 sleeping in the first place.
 
-The `Allocated` column separates the arms in the expected direction: `InProcReference` blocking allocates
+The `Allocated` column separates the arms in the expected direction: `ChannelsReference` blocking allocates
 19.11 KB against InMem's 61.13 KB, since the message body is never serialized.
 
 **Throughput — 10,000 `SendLocal` calls, per-message cost.**
@@ -833,17 +833,17 @@ The `Allocated` column separates the arms in the expected direction: `InProcRefe
 |-----|------|-----:|----------:|
 | InMemJson | Blocking | 40.10 µs | 18.27 KB |
 | InMemJson | Polling | 38.75 µs | 18.27 KB |
-| InProcJson | Blocking | 36.09 µs | 18.01 KB |
-| InProcJson | Polling | 35.82 µs | 18.12 KB |
-| InProcReference | Blocking | 34.74 µs | 17.78 KB |
-| InProcReference | Polling | 34.71 µs | 17.77 KB |
+| ChannelsJson | Blocking | 36.09 µs | 18.01 KB |
+| ChannelsJson | Polling | 35.82 µs | 18.12 KB |
+| ChannelsReference | Blocking | 34.74 µs | 17.78 KB |
+| ChannelsReference | Polling | 34.71 µs | 17.77 KB |
 
 **The `Channel<T>` win is approximately zero here, exactly as predicted**, and this is the result that
 justifies the bursty scenario existing at all. `DefaultBackoffStrategy.Reset()` runs on every successful
 receive, so under saturation the ladder never climbs and there is nothing for the channel to improve on — the
 two receive modes are within noise of each other in every arm.
 
-The ~13% spread from `InMemJson` to `InProcReference` is at the edge of what this smoke run can resolve (the
+The ~13% spread from `InMemJson` to `ChannelsReference` is at the edge of what this smoke run can resolve (the
 `Error` column reaches ±88 µs). It should not be quoted as a result without a full run.
 
 `Mode` is meaningless for the `InMemJson` arm — it configures the InMem transport either way — so those two

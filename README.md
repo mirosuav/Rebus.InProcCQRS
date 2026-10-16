@@ -1,4 +1,4 @@
-# Rebus.InProcCors
+# Rebus.InProcCQRS
 
 **A modular monolith puts its modules behind a bus so they can later become services. But Rebus serializes
 every message — even in-process — taxing traffic that never leaves the machine.**
@@ -22,8 +22,8 @@ reach into the other module's container.
 
 Two packages, deliberately independent of each other:
 
-- **`Rebus.InProcCors`** — the transport. No dependencies beyond `Rebus` itself.
-- **`Rebus.InProcCors.Verification`** — contract verification. Never references the transport; contract
+- **`Rebus.ChannelsTransport`** — the transport. No dependencies beyond `Rebus` itself.
+- **`Rebus.MessageVerification`** — contract verification. Never references the transport; contract
   discipline is worth having in any Rebus app.
 
 ## Usage
@@ -32,14 +32,14 @@ The network is host-owned and passed explicitly — there is no static default, 
 two independent test fixtures silently share a network.
 
 ```csharp
-var network = new InProcNetwork();
+var network = new ChannelsNetwork();
 
 Configure.With(ordersActivator)
-    .Transport(t => t.UseInProcTransport(network, "orders"))
+    .Transport(t => t.UseChannelsTransport(network, "orders"))
     .Start();
 
 Configure.With(shippingActivator)
-    .Transport(t => t.UseInProcTransport(network, "shipping"))
+    .Transport(t => t.UseChannelsTransport(network, "shipping"))
     .Start();
 ```
 
@@ -55,18 +55,18 @@ Handlers, message contracts and `IBus` calls are untouched.
 
 ```csharp
 // Blocking (default) parks on the channel; Polling walks Rebus's ordinary backoff ladder.
-.Transport(t => t.UseInProcTransport(network, "orders",
-    o => o.ReceiveMode = InProcReceiveMode.Polling))
+.Transport(t => t.UseChannelsTransport(network, "orders",
+    o => o.ReceiveMode = ChannelsReceiveMode.Polling))
 
 // Send-only endpoint: no input queue, no workers.
-.Transport(t => t.UseInProcTransportAsOneWayClient(network))
+.Transport(t => t.UseChannelsTransportAsOneWayClient(network))
 ```
 
 `ReferenceSerializer` is registered for you. To configure serialization yourself, opt out first — Rebus throws
 on a duplicate primary registration, so the two cannot both be present:
 
 ```csharp
-.Transport(t => t.UseInProcTransport(network, "orders", registerReferenceSerializer: false))
+.Transport(t => t.UseChannelsTransport(network, "orders", registerReferenceSerializer: false))
 .Serialization(s => s.UseReferenceSerializer())
 ```
 
@@ -77,7 +77,7 @@ the first message after an idle period** (~0.4 ms to handler entry, against ~130
 Passing by reference also makes the cost of a message independent of its size. A single message carrying a
 binary payload, send to handler entry (`PayloadSizeBenchmark`, 2026-09-23):
 
-| Payload | InMem + JSON | InProc + JSON | InProc + reference |
+| Payload | InMem + JSON | Channels + JSON | Channels + reference |
 |---|---|---|---|
 | 1 KB | 213 ms / 24 KB | 0.39 ms / 22 KB | 0.34 ms / 19 KB |
 | 1 MB | 221 ms / 2.4 MB | 2.7 ms / 2.4 MB | 0.42 ms / 20 KB |
@@ -94,7 +94,7 @@ message, and with it every message's whole object graph, for the life of the hos
 buses; when full, the oldest message is dropped and the sender is never blocked:
 
 ```csharp
-var network = new InProcNetwork();
+var network = new ChannelsNetwork();
 network.LimitQueue("error", 100);
 ```
 
@@ -108,7 +108,7 @@ so the commitment Orleans makes optional is **mandatory and verified** here.
 Register the check on each module's own container:
 
 ```csharp
-services.AddRebusInProcContractVerification();
+services.AddRebusChannelsContractVerification();
 ```
 
 It discovers message types from ground truth — the `T` in every registered `IHandleMessages<T>`, so there is
@@ -124,7 +124,7 @@ Outside Production a violation **fails startup**; in Production it is logged at 
 continues.
 
 ```csharp
-services.AddRebusInProcContractVerification(o =>
+services.AddRebusChannelsContractVerification(o =>
 {
     o.Serializer = myProductionSerializer;  // default: System.Text.Json
     o.InstanceSource = myFixtures;          // for contracts the default factory can't construct
@@ -158,7 +158,7 @@ runtime instance is not. Keep contracts made of data.
 dotnet build   # warnings-as-errors, XML docs required
 dotnet test    # 107 tests
 
-dotnet run --project tests/Rebus.InProcCors.Sample   # three modules, one process, scripted transcript
+dotnet run --project tests/Rebus.InProcCQRS.Sample   # three modules, one process, scripted transcript
 ```
 
 ## Docs
@@ -169,5 +169,5 @@ dotnet run --project tests/Rebus.InProcCors.Sample   # three modules, one proces
   about: [the findings from the Rebus sources](Docs/PRD.md#appendix-a-findings-from-the-rebus-sources) the
   design rests on, and [the Rebus APIs that do not exist](Docs/PRD.md#appendix-b-rebus-apis-that-do-not-exist)
   despite appearing in earlier drafts.
-- [Sample](tests/Rebus.InProcCors.Sample/README.md) — three modules in one process, talking only over the bus.
+- [Sample](tests/Rebus.InProcCQRS.Sample/README.md) — three modules in one process, talking only over the bus.
 - [Remote cancellation handoff](Docs/2026-08-09-remote-cancellation-handoff.md) — an open investigation.
