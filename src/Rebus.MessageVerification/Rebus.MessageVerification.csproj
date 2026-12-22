@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>Rebus.MessageVerification</PackageId>
     <Description>Verifies that Rebus message contracts are round-trip serializable and deeply immutable.</Description>
+    <PackageTags>rebus;messaging;contracts;verification;immutability;serialization</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>Rebus.ChannelsTransport</PackageId>
     <Description>Rebus transport that passes messages by reference within a single process.</Description>
+    <PackageTags>rebus;transport;channels;in-process;messaging;cqrs;modular-monolith</PackageTags>
     <RootNamespace>Rebus.Channels</RootNamespace>
   </PropertyGroup>
 

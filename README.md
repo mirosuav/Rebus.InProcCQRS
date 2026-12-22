@@ -20,11 +20,20 @@ never surfaces at the call site. And the handler is resolved from **its own modu
 scope** — the caller cannot leak a `DbContext` or an ambient transaction into it, because it has no way to
 reach into the other module's container.
 
-Two packages, deliberately independent of each other:
+Three packages:
 
-- **`Rebus.ChannelsTransport`** — the transport. No dependencies beyond `Rebus` itself.
+- **`Rebus.ChannelsTransport`** — the transport. Depends only on `Rebus` and `Rebus.ReferenceSerializer`.
+- **`Rebus.ReferenceSerializer`** — the serializer that carries the message by reference. Installed with the
+  transport; you do not need to add it yourself.
 - **`Rebus.MessageVerification`** — contract verification. Never references the transport; contract
   discipline is worth having in any Rebus app.
+
+## Installation
+
+```bash
+dotnet add package Rebus.ChannelsTransport
+dotnet add package Rebus.MessageVerification   # recommended: verifies your message contracts
+```
 
 ## Usage
 
@@ -72,7 +81,7 @@ on a duplicate primary registration, so the two cannot both be present:
 
 Receive mode is not visible under saturation, and is worth roughly **two and a half orders of magnitude on
 the first message after an idle period** (~0.4 ms to handler entry, against ~130–160 ms polling). See
-[the benchmark results](Docs/PRD.md#151-results--2026-08-01).
+[the benchmark results](https://github.com/mirosuav/Rebus.InProcCQRS/blob/main/Docs/PRD.md#151-results--2026-08-01).
 
 Passing by reference also makes the cost of a message independent of its size. A single message carrying a
 binary payload, send to handler entry (`PayloadSizeBenchmark`, 2026-09-23):
@@ -152,22 +161,22 @@ runtime instance is not. Keep contracts made of data.
 
 ## Status
 
-`0.1.0`, not published to NuGet. `net8.0` / `net9.0` / `net10.0`.
+`0.1.0`, an early release: the API may still change. `net8.0` / `net9.0` / `net10.0`.
 
 ```bash
 dotnet build   # warnings-as-errors, XML docs required
-dotnet test    # 107 tests
+dotnet test    # 118 tests
 
 dotnet run --project tests/Rebus.InProcCQRS.Sample   # three modules, one process, scripted transcript
 ```
 
 ## Docs
 
-- [PRD](Docs/PRD.md) — the single living document: theoretical grounding (Waldo, Akka, Orleans), prior art,
+- [PRD](https://github.com/mirosuav/Rebus.InProcCQRS/blob/main/Docs/PRD.md) — the single living document: theoretical grounding (Waldo, Akka, Orleans), prior art,
   exception semantics, the reference carrier and the weak side table that survives Rebus's `Clone()`, the
   verification design, benchmark results, and the questions still open. Two appendices are worth knowing
-  about: [the findings from the Rebus sources](Docs/PRD.md#appendix-a-findings-from-the-rebus-sources) the
-  design rests on, and [the Rebus APIs that do not exist](Docs/PRD.md#appendix-b-rebus-apis-that-do-not-exist)
+  about: [the findings from the Rebus sources](https://github.com/mirosuav/Rebus.InProcCQRS/blob/main/Docs/PRD.md#appendix-a-findings-from-the-rebus-sources) the
+  design rests on, and [the Rebus APIs that do not exist](https://github.com/mirosuav/Rebus.InProcCQRS/blob/main/Docs/PRD.md#appendix-b-rebus-apis-that-do-not-exist)
   despite appearing in earlier drafts.
-- [Sample](tests/Rebus.InProcCQRS.Sample/README.md) — three modules in one process, talking only over the bus.
-- [Remote cancellation handoff](Docs/2026-08-09-remote-cancellation-handoff.md) — an open investigation.
+- [Sample](https://github.com/mirosuav/Rebus.InProcCQRS/blob/main/tests/Rebus.InProcCQRS.Sample/README.md) — three modules in one process, talking only over the bus.
+- [Remote cancellation handoff](https://github.com/mirosuav/Rebus.InProcCQRS/blob/main/Docs/2026-08-09-remote-cancellation-handoff.md) — an open investigation.

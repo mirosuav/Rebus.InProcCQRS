@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>Rebus.ReferenceSerializer</PackageId>
     <Description>Rebus serializer that passes message objects by reference instead of serializing them.</Description>
+    <PackageTags>rebus;serializer;in-process;messaging;modular-monolith</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
